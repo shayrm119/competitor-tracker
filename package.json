@@ -1,0 +1,276 @@
+'use client'
+
+import { useEffect, useState, useCallback } from 'react'
+import { Competitor, Signal, CAT_LABELS, Category } from '@/lib/types'
+
+const THREAT_COLOR: Record<string, string> = {
+  high: '#ef4444', medium: '#f59e0b', low: '#94a3b8',
+}
+const PRIORITY_BG: Record<string, string> = {
+  high: '#fee2e2', medium: '#fef3c7', low: '#f1f5f9',
+}
+const PRIORITY_FG: Record<string, string> = {
+  high: '#dc2626', medium: '#d97706', low: '#64748b',
+}
+const TYPE_ICON: Record<string, string> = {
+  product: '🚀', partnership: '🤝', funding: '💰', customer: '👥', leadership: '👤',
+}
+const CAT_FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'focus', label: '⭐ Focus' },
+  { key: 'range', label: 'Cyber Range' },
+  { key: 'awareness', label: 'Awareness' },
+  { key: 'education', label: 'Education' },
+  { key: 'ir-services', label: 'IR & Services' },
+]
+const SIG_FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'product', label: '🚀 Product' },
+  { key: 'partnership', label: '🤝 Partnership' },
+  { key: 'funding', label: '💰 M&A' },
+  { key: 'customer', label: '👥 Customer' },
+  { key: 'leadership', label: '👤 Leadership' },
+]
+
+function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button onClick={onClick} style={{
+      fontSize: 12, padding: '4px 12px', borderRadius: 6, cursor: 'pointer',
+      border: active ? '1.5px solid #2563eb' : '1px solid #e2e8f0',
+      background: active ? '#dbeafe' : '#fff',
+      color: active ? '#1e40af' : '#475569',
+      fontWeight: active ? 600 : 400,
+    }}>{children}</button>
+  )
+}
+
+export default function Dashboard() {
+  const [competitors, setCompetitors] = useState<Competitor[]>([])
+  const [signals, setSignals] = useState<Signal[]>([])
+  const [catFilter, setCatFilter] = useState('all')
+  const [sigFilter, setSigFilter] = useState('all')
+  const [newName, setNewName] = useState('')
+  const [newCat, setNewCat] = useState<Category>('range')
+  const [newThreat, setNewThreat] = useState('medium')
+  const [newOwnName, setNewOwnName] = useState('')
+  const [ownCompanies, setOwnCompanies] = useState(['Cympire', 'Cywareness', 'Bina', 'Enlight', 'CyberproAI'])
+  const [loading, setLoading] = useState(true)
+  const [lastRefresh, setLastRefresh] = useState('')
+
+  const fetchAll = useCallback(async () => {
+    setLoading(true)
+    const [compRes, sigRes] = await Promise.all([
+      fetch('/api/competitors').then(r => r.json()),
+      fetch('/api/signals').then(r => r.json()),
+    ])
+    setCompetitors(Array.isArray(compRes) ? compRes : [])
+    setSignals(Array.isArray(sigRes) ? sigRes : [])
+    setLastRefresh(new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))
+    setLoading(false)
+  }, [])
+
+  useEffect(() => { fetchAll() }, [fetchAll])
+
+  const tracked = new Set(competitors.map(c => c.name))
+
+  const visibleSignals = signals
+    .filter(s => tracked.has(s.competitor) && (sigFilter === 'all' || s.type === sigFilter))
+    .sort((a, b) => b.date.localeCompare(a.date))
+
+  const filteredCompetitors = competitors
+    .filter(c => catFilter === 'focus' ? c.focus : catFilter === 'all' ? true : c.cat === catFilter)
+    .sort((a, b) => (b.focus ? 1 : 0) - (a.focus ? 1 : 0))
+
+  const unreadCount = signals.filter(s => tracked.has(s.competitor) && !s.read).length
+  const highCount = signals.filter(s => tracked.has(s.competitor) && s.priority === 'high').length
+
+  async function toggleFocus(c: Competitor) {
+    await fetch('/api/competitors', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: c.id, focus: !c.focus }),
+    })
+    setCompetitors(prev => prev.map(x => x.id === c.id ? { ...x, focus: !x.focus } : x))
+  }
+
+  async function removeCompetitor(id: string) {
+    await fetch('/api/competitors', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    })
+    setCompetitors(prev => prev.filter(x => x.id !== id))
+  }
+
+  async function addCompetitor() {
+    if (!newName.trim()) return
+    const res = await fetch('/api/competitors', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'c' + Date.now(), name: newName.trim(), cat: newCat, threat: newThreat, focus: false }),
+    })
+    const data = await res.json()
+    setCompetitors(prev => [...prev, data])
+    setNewName('')
+  }
+
+  async function markRead(s: Signal) {
+    if (s.read) return
+    await fetch('/api/signals', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: s.id, read: true }),
+    })
+    setSignals(prev => prev.map(x => x.id === s.id ? { ...x, read: true } : x))
+  }
+
+  const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '16px 20px' }
+  const inp = { padding: '8px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, width: '100%' }
+
+  return (
+    <div style={{ maxWidth: 860, margin: '0 auto', padding: '32px 16px' }}>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <h1 style={{ margin: '0 0 4px', fontSize: 22 }}>Competitor Intelligence</h1>
+          <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>CyberproAI Group · {lastRefresh ? `Last refresh ${lastRefresh}` : 'Loading...'}</p>
+        </div>
+        <button onClick={fetchAll} style={{ padding: '8px 18px', background: '#1e3a5f', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 14 }}>
+          ↻ Refresh
+        </button>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 12, marginBottom: 24 }}>
+        {[
+          { label: 'Tracked', value: competitors.length, color: '#0f172a' },
+          { label: 'In focus', value: competitors.filter(c => c.focus).length, color: '#2563eb' },
+          { label: 'Signals', value: visibleSignals.length, color: '#0f172a' },
+          { label: 'High priority', value: highCount, color: '#dc2626' },
+          { label: 'Unread', value: unreadCount, color: '#2563eb' },
+        ].map(s => (
+          <div key={s.label} style={{ background: '#f8fafc', borderRadius: 8, padding: '12px 16px' }}>
+            <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>{s.label}</div>
+            <div style={{ fontSize: 26, fontWeight: 600, color: s.color }}>{loading ? '—' : s.value}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ ...card, marginBottom: 24 }}>
+        <h2 style={{ margin: '0 0 12px', fontSize: 15 }}>+ Add competitor</h2>
+        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.4fr 1fr auto', gap: 8 }}>
+          <input value={newName} onChange={e => setNewName(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && addCompetitor()}
+            placeholder="Company name" style={inp} />
+          <select value={newCat} onChange={e => setNewCat(e.target.value as Category)} style={inp}>
+            <option value="range">Cyber Range</option>
+            <option value="awareness">Awareness</option>
+            <option value="education">Education</option>
+            <option value="ir-services">IR &amp; Services</option>
+            <option value="other">Other</option>
+          </select>
+          <select value={newThreat} onChange={e => setNewThreat(e.target.value)} style={inp}>
+            <option value="high">High threat</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <button onClick={addCompetitor}
+            style={{ padding: '8px 16px', background: '#1e3a5f', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 13 }}>
+            Add
+          </button>
+        </div>
+      </div>
+
+      <div style={{ marginBottom: 24 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+          <h2 style={{ margin: 0, fontSize: 15 }}>Tracked competitors</h2>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {CAT_FILTERS.map(f => <Pill key={f.key} active={catFilter === f.key} onClick={() => setCatFilter(f.key)}>{f.label}</Pill>)}
+          </div>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {filteredCompetitors.map(c => (
+            <div key={c.id} style={{
+              background: c.focus ? '#eff6ff' : '#fff',
+              border: c.focus ? '1.5px solid #93c5fd' : '1px solid #e2e8f0',
+              borderRadius: 8, padding: '10px 14px',
+              display: 'flex', alignItems: 'center', gap: 10,
+            }}>
+              <button onClick={() => toggleFocus(c)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: c.focus ? '#f59e0b' : '#d1d5db', padding: 2 }}>⭐</button>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: THREAT_COLOR[c.threat], display: 'inline-block', flexShrink: 0 }} />
+              <span style={{ fontWeight: 500, fontSize: 13, flex: 1 }}>{c.name}</span>
+              <span style={{ fontSize: 11, padding: '2px 8px', background: '#f1f5f9', color: '#64748b', borderRadius: 4 }}>
+                {CAT_LABELS[c.cat] || c.cat}
+              </span>
+              <button onClick={() => removeCompetitor(c.id)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 15, color: '#d1d5db', padding: 2 }}>✕</button>
+            </div>
+          ))}
+          {filteredCompetitors.length === 0 && (
+            <p style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: 16 }}>No competitors in this view.</p>
+          )}
+        </div>
+      </div>
+
+      <details style={{ ...card, marginBottom: 24 }}>
+        <summary style={{ cursor: 'pointer', fontWeight: 500, fontSize: 14 }}>
+          🏢 Our own companies — excluded from tracking ({ownCompanies.length})
+        </summary>
+        <div style={{ marginTop: 12 }}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+            <input value={newOwnName} onChange={e => setNewOwnName(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && newOwnName.trim()) { setOwnCompanies(p => [...p, newOwnName.trim()]); setNewOwnName('') } }}
+              placeholder="Add brand name" style={{ ...inp, width: 'auto', flex: 1 }} />
+            <button onClick={() => { if (newOwnName.trim()) { setOwnCompanies(p => [...p, newOwnName.trim()]); setNewOwnName('') } }}
+              style={{ padding: '7px 14px', background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: 6, cursor: 'pointer', fontSize: 13 }}>Add</button>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {ownCompanies.map((name, i) => (
+              <span key={i} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, padding: '3px 10px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {name}
+                <button onClick={() => setOwnCompanies(p => p.filter((_, j) => j !== i))}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 13, padding: 0 }}>✕</button>
+              </span>
+            ))}
+          </div>
+        </div>
+      </details>
+
+      <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+          <h2 style={{ margin: 0, fontSize: 15 }}>Signal feed</h2>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {SIG_FILTERS.map(f => <Pill key={f.key} active={sigFilter === f.key} onClick={() => setSigFilter(f.key)}>{f.label}</Pill>)}
+          </div>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {visibleSignals.map(s => (
+            <div key={s.id} onClick={() => markRead(s)} style={{
+              background: '#fff', padding: '12px 16px', cursor: 'pointer',
+              borderTop: '1px solid #e2e8f0', borderRight: '1px solid #e2e8f0', borderBottom: '1px solid #e2e8f0',
+              borderLeft: s.read ? '1px solid #e2e8f0' : '3px solid #3b82f6',
+              borderRadius: s.read ? '8px' : '0 8px 8px 0',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontWeight: 600, fontSize: 13 }}>{s.competitor}</span>
+                  <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 4, background: PRIORITY_BG[s.priority], color: PRIORITY_FG[s.priority] }}>
+                    {TYPE_ICON[s.type]} {s.type}
+                  </span>
+                  <span style={{ fontSize: 11, color: '#94a3b8' }}>{s.date}</span>
+                </div>
+                <span style={{ fontSize: 11, color: '#94a3b8' }}>{s.source}</span>
+              </div>
+              <p style={{ margin: '0 0 4px', fontWeight: 500, fontSize: 14 }}>{s.headline}</p>
+              <p style={{ margin: 0, fontSize: 13, color: '#475569', lineHeight: 1.5 }}>{s.summary}</p>
+            </div>
+          ))}
+          {visibleSignals.length === 0 && (
+            <p style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: 24 }}>No signals found. Click Refresh.</p>
+          )}
+        </div>
+      </div>
+
+    </div>
+  )
+}

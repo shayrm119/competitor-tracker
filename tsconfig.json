@@ -1,0 +1,35 @@
+export type Category = 'range' | 'awareness' | 'education' | 'ir-services' | 'other'
+export type Threat = 'high' | 'medium' | 'low'
+export type SignalType = 'product' | 'partnership' | 'funding' | 'customer' | 'leadership'
+export type Priority = 'high' | 'medium' | 'low'
+
+export interface Competitor {
+  id: string
+  name: string
+  cat: Category
+  threat: Threat
+  focus: boolean
+  created_at?: string
+}
+
+export interface Signal {
+  id: string
+  competitor: string
+  category: Category
+  type: SignalType
+  priority: Priority
+  date: string
+  headline: string
+  summary: string
+  source: string
+  read: boolean
+  created_at?: string
+}
+
+export const CAT_LABELS: Record<string, string> = {
+  range: 'Cyber Range',
+  awareness: 'Awareness',
+  education: 'Education',
+  'ir-services': 'IR & Services',
+  other: 'Other',
+}
